@@ -62,6 +62,7 @@ para instalaciones desde cero.
   importada (bucket público `mail-sig`). Sin firma propia va la imagen fija de `/firma`.
 - `012_firmas_lucas_ariel.sql` — carga las firmas HTML de lucas@ y ariel@ (imágenes en
   `public/Firma/lucas|ariel/`: deployar antes).
+- `013_mail_drafts.sql` — carpeta Borradores en `/mails` (`mail_drafts`, sincroniza entre dispositivos).
 
 ## Correo `/mails`
 Webmail propio: cada usuario de Supabase con una casilla asignada entra en

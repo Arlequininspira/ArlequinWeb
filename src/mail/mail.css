@@ -106,3 +106,64 @@
 .ml-sig-image-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .ml-sig-image-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .ml-draft-note { font-size: 12px; }
+
+/* Borradores */
+.ml-nav-count { float: right; color: var(--adm-muted); font-size: 12px; font-weight: 600; }
+.ml-draft-row { position: relative; }
+.ml-draft-row .ml-item { padding-right: 40px; }
+.ml-draft-del { position: absolute; top: 8px; right: 8px; }
+.ml-draft-tag { color: var(--adm-red-text); font-weight: 600; }
+
+/* Redactar en pantalla (no popup) + barra de mails minimizados */
+.ml-compose-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ml-compose-pane[hidden] { display: none; }
+.ml-compose-head {
+  display: flex; align-items: center; gap: 10px; padding: 14px 24px 10px;
+  border-bottom: 1px solid var(--adm-border);
+}
+.ml-compose-head h2 { font-family: system-ui, sans-serif; font-size: 18px; letter-spacing: 0; flex: 1; }
+.ml-compose-head .ml-draft-note { font-size: 12px; }
+.adm-error-text { color: var(--adm-red-text); }
+.ml-compose-pane .ml-compose { flex: 1; overflow-y: auto; padding: 14px 24px 0; }
+.ml-compose-pane .ml-compose-actions {
+  position: sticky; bottom: 0; background: var(--adm-bg); padding: 10px 0 14px; margin-top: auto;
+}
+
+/* La hoja: texto + firma + citado, en blanco como lo ve el destinatario */
+.ml-paper {
+  background: #fff; color: #222; border: 1px solid var(--adm-border); border-radius: var(--adm-radius);
+  display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0;
+}
+.ml-paper textarea {
+  border: 0 !important; background: transparent !important; color: #222 !important; box-shadow: none !important;
+  padding: 12px; min-height: 200px; resize: vertical; font: 14px/1.5 Arial, Helvetica, sans-serif;
+}
+.ml-paper textarea:focus, .ml-paper textarea:focus-visible { outline: none; }
+.ml-paper:focus-within { border-color: var(--adm-accent); }
+.ml-sig-frame.fit { height: 60px; border: 0; border-radius: 0; display: block; flex-shrink: 0; }
+.ml-paper .ml-quoted { margin: 0 12px 12px; color: #555; }
+
+.ml-dock {
+  display: flex; gap: 8px; padding: 8px 16px; overflow-x: auto; flex-shrink: 0; margin-top: auto;
+  border-top: 1px solid var(--adm-border); background: var(--adm-surface);
+}
+.ml-dock-tab {
+  display: flex; align-items: center; max-width: 240px; flex-shrink: 0;
+  border: 1px solid var(--adm-border); border-radius: 8px; background: var(--adm-surface-2);
+}
+.ml-dock-tab.on { border-color: var(--adm-accent); background: var(--adm-accent-soft); }
+.ml-dock-tab > button:first-child {
+  background: none; border: 0; color: var(--adm-text); font: inherit; font-size: 13px; cursor: pointer;
+  padding: 6px 4px 6px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.ml-dock-tab small { color: var(--adm-muted); }
+
+@media (max-width: 760px) {
+  /* En el celular la barra de minimizados queda fija abajo, aun en la lista. */
+  .ml-shell:not(.reading) .ml-read-pane:has(.ml-dock) {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  }
+  .ml-shell:not(.reading) .ml-read-pane .ml-placeholder { display: none; }
+  .ml-shell:has(.ml-dock):not(.reading) .ml-list { padding-bottom: 56px; }
+  .ml-compose-head, .ml-compose-pane .ml-compose { padding-left: 14px; padding-right: 14px; }
+}

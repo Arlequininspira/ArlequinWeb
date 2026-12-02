@@ -46,16 +46,72 @@ export async function removeSignatureImage(url) {
   if (m) await supabase.storage.from('mail-sig').remove([decodeURIComponent(m[1])]).catch(() => {});
 }
 
-// ── Borrador (localStorage, uno por casilla) ────────────────────────────
-const draftKey = (mailboxId) => `ml-draft:${mailboxId}`;
-export function loadDraft(mailboxId) {
-  try { return JSON.parse(localStorage.getItem(draftKey(mailboxId)) || 'null'); } catch { return null; }
-}
-export function saveDraft(mailboxId, d) {
-  try { localStorage.setItem(draftKey(mailboxId), JSON.stringify({ ...d, saved_at: Date.now() })); } catch { /* lleno */ }
-}
-export const clearDraft = (mailboxId) => { try { localStorage.removeItem(draftKey(mailboxId)); } catch { /* */ } };
+// ── Borradores (tabla mail_drafts, migración 013) ───────────────────────
+// Forma en la app: { draft_id, to, cc, subject, text, quoted_header, quoted_body,
+//                    reply_to_message_id, attachments, signature, saved_at }
+// Sin la migración (tabla inexistente) caen a localStorage de este navegador.
 export const draftHasContent = (d) => Boolean(d && (d.to?.trim() || d.cc?.trim() || d.subject?.trim() || d.text?.trim() || d.attachments?.length));
+
+const localKey = (mailboxId) => `ml-drafts:${mailboxId}`;
+const readLocal = (mailboxId) => { try { return JSON.parse(localStorage.getItem(localKey(mailboxId)) || '{}'); } catch { return {}; } };
+const writeLocal = (mailboxId, all) => { try { localStorage.setItem(localKey(mailboxId), JSON.stringify(all)); } catch { /* lleno */ } };
+let noTable = false;
+const missingTable = (e) => /mail_drafts|PGRST205|42P01|schema cache/i.test(e?.message || '');
+
+const fromRow = (r) => ({
+  draft_id: r.id, to: r.to_addrs, cc: r.cc_addrs, subject: r.subject, text: r.body,
+  quoted_header: r.quoted_header, quoted_body: r.quoted_body, reply_to_message_id: r.reply_to_message_id,
+  attachments: r.attachments || [], signature: r.signature, saved_at: Date.parse(r.updated_at),
+});
+const toRow = (mailboxId, d) => ({
+  id: d.draft_id, mailbox_id: mailboxId, to_addrs: d.to || '', cc_addrs: d.cc || '', subject: d.subject || '',
+  body: d.text || '', quoted_header: d.quoted_header || '', quoted_body: d.quoted_body || '',
+  reply_to_message_id: d.reply_to_message_id || null, attachments: d.attachments || [],
+  signature: d.signature !== false, updated_at: new Date().toISOString(),
+});
+
+export async function listDrafts(mailboxId) {
+  if (!noTable) {
+    const { data, error } = await supabase.from('mail_drafts').select('*').eq('mailbox_id', mailboxId)
+      .order('updated_at', { ascending: false }).limit(200);
+    if (!error) return data.map(fromRow);
+    if (!missingTable(error)) throw new Error(error.message);
+    noTable = true;
+  }
+  return Object.values(readLocal(mailboxId)).sort((a, b) => b.saved_at - a.saved_at);
+}
+
+export async function saveDraft(mailboxId, d) {
+  if (!noTable) {
+    const { error } = await supabase.from('mail_drafts').upsert(toRow(mailboxId, d));
+    if (!error) return;
+    if (!missingTable(error)) throw new Error(error.message);
+    noTable = true;
+  }
+  writeLocal(mailboxId, { ...readLocal(mailboxId), [d.draft_id]: { ...d, saved_at: Date.now() } });
+}
+
+export async function deleteDraft(mailboxId, draftId) {
+  if (!noTable) {
+    const { error } = await supabase.from('mail_drafts').delete().eq('id', draftId);
+    if (!error) return;
+    if (!missingTable(error)) throw new Error(error.message);
+    noTable = true;
+  }
+  const all = readLocal(mailboxId);
+  delete all[draftId];
+  writeLocal(mailboxId, all);
+}
+
+// Borrador viejo (versión anterior: uno por casilla en localStorage) → carpeta Borradores.
+export async function migrateOldDraft(mailboxId) {
+  const key = `ml-draft:${mailboxId}`;
+  let old = null;
+  try { old = JSON.parse(localStorage.getItem(key) || 'null'); } catch { /* */ }
+  if (!old) return;
+  if (draftHasContent(old)) await saveDraft(mailboxId, { ...old, draft_id: crypto.randomUUID() });
+  localStorage.removeItem(key);
+}
 
 export function listMessages(mailboxId, folder, search = '') {
   let query = supabase.from('mail_messages').select(LIST_COLS)
