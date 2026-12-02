@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Modal } from '../admin/components/ui';
 import { signatureHtml, signatureOpts } from '../../api/_lib/signature.js';
 import { SignatureFrame } from './Signature';
-import { uploadAttachment, sendMail, fmtSize, saveDraft, clearDraft } from './lib/mailApi';
+import { uploadAttachment, sendMail, fmtSize, saveDraft, deleteDraft, draftHasContent } from './lib/mailApi';
 
 const MAX_TOTAL = 30 * 1024 * 1024;
 
 // draft: { to, cc, subject, text, quoted_header?, quoted_body?, reply_to_message_id?, attachments? (forwarded),
-//          signature?: bool, saved_at? (restaurado desde el borrador) }
-// onClose(saved: bool): saved = quedó guardado como borrador.
-export default function Compose({ mailbox, draft, onClose, onSent }) {
+//          signature?: bool, draft_id?, saved_at? (abierto desde Borradores) }
+// Se muestra en el panel de lectura (no es un popup: no se cierra con un clic
+// afuera). Varios abiertos a la vez: los no activos quedan montados y ocultos
+// (hidden) y aparecen como pestañas minimizadas abajo (MailApp).
+// draft.draft_id lo asigna MailApp; draft.saved_at = ya existe en Borradores.
+// onClose(saved: bool): saved = quedó guardado en Borradores.
+// onMinimize(): pasar a la barra de abajo. onTitle(asunto): para la pestaña.
+// closeRequest: número que cambia cuando la pestaña pide cerrar (guarda y cierra).
+// onDraftsChanged(): la lista de borradores cambió (para refrescar la carpeta).
+export default function Compose({
+  mailbox, draft, hidden = false, closeRequest = 0, onClose, onSent, onMinimize, onTitle, onDraftsChanged,
+}) {
   const [showCc, setShowCc] = useState(Boolean(draft.cc));
   const [withSig, setWithSig] = useState(draft.signature ?? mailbox.signature_enabled !== false);
   const sigPreview = useMemo(() => signatureHtml(mailbox.signature_text || '', signatureOpts(mailbox)),
@@ -24,6 +32,10 @@ export default function Compose({ mailbox, draft, onClose, onSent }) {
   // Borrador: se guarda en cuanto el usuario toca algo (no al abrir una respuesta vacía).
   const dirty = useRef(Boolean(draft.saved_at));
   const saveTimer = useRef(null);
+  const draftId = useRef(draft.draft_id || crypto.randomUUID());
+  const stored = useRef(Boolean(draft.saved_at)); // existe en Borradores
+  const chain = useRef(Promise.resolve());        // guardados en orden, de a uno
+  const [saveState, setSaveState] = useState(draft.saved_at ? 'saved' : null); // saving | saved | error
 
   const snapshot = useCallback(() => {
     const fd = new FormData(formRef.current);
@@ -42,13 +54,26 @@ export default function Compose({ mailbox, draft, onClose, onSent }) {
 
   const persist = useCallback(() => {
     clearTimeout(saveTimer.current);
-    if (dirty.current && formRef.current) saveDraft(mailbox.id, snapshot());
+    if (!dirty.current || !formRef.current) return chain.current;
+    const d = { ...snapshot(), draft_id: draftId.current };
+    const has = draftHasContent(d);
+    if (!has && !stored.current) return chain.current;
+    chain.current = chain.current.then(async () => {
+      setSaveState('saving');
+      try {
+        if (has) { await saveDraft(mailbox.id, d); stored.current = true; }
+        else { await deleteDraft(mailbox.id, d.draft_id); stored.current = false; }
+        setSaveState(has ? 'saved' : null);
+      } catch { setSaveState('error'); }
+    });
+    return chain.current;
   }, [mailbox.id, snapshot]);
 
   const touch = () => {
     dirty.current = true;
+    onTitle?.(formRef.current?.elements.subject?.value || '');
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(persist, 400);
+    saveTimer.current = setTimeout(persist, 800);
   };
   // Adjuntos / firma cambian fuera del onInput del form.
   useEffect(() => { if (dirty.current) persist(); }, [atts, withSig]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -58,17 +83,24 @@ export default function Compose({ mailbox, draft, onClose, onSent }) {
     return () => { window.removeEventListener('beforeunload', persist); clearTimeout(saveTimer.current); };
   }, [persist]);
 
-  const close = () => {
+  const close = async () => {
     if (busy) return;
-    persist();
-    onClose(dirty.current);
+    await persist();
+    onClose(stored.current);
+    onDraftsChanged?.();
   };
-  const discard = () => {
+  const discard = async () => {
     if (busy) return;
     clearTimeout(saveTimer.current);
-    clearDraft(mailbox.id);
+    dirty.current = false;
+    await chain.current;
+    if (stored.current) await deleteDraft(mailbox.id, draftId.current).catch(() => {});
     onClose(false);
+    onDraftsChanged?.();
   };
+
+  // Cerrar pedido desde la pestaña minimizada.
+  useEffect(() => { if (closeRequest) close(); }, [closeRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = atts.reduce((s, a) => s + (a.size || 0), 0);
 
@@ -110,8 +142,10 @@ export default function Compose({ mailbox, draft, onClose, onSent }) {
       });
       clearTimeout(saveTimer.current);
       dirty.current = false;
-      clearDraft(mailbox.id);
+      await chain.current;
+      if (stored.current) await deleteDraft(mailbox.id, draftId.current).catch(() => {});
       onSent();
+      onDraftsChanged?.();
     } catch (e2) {
       setErr(e2.message);
       setBusy(false);
@@ -121,9 +155,18 @@ export default function Compose({ mailbox, draft, onClose, onSent }) {
   const title = draft.reply_to_message_id ? 'Responder' : draft.subject?.startsWith('Fwd:') ? 'Reenviar' : 'Nuevo mensaje';
 
   return (
-    <Modal title={title} onClose={close} width={720}>
+    <section className="ml-compose-pane" hidden={hidden} aria-label={title}>
+      <header className="ml-compose-head">
+        <h2>{title}</h2>
+        {saveState && (
+          <span className={`ml-draft-note ${saveState === 'error' ? 'adm-error-text' : 'adm-muted'}`}>
+            {saveState === 'saving' ? 'Guardando…' : saveState === 'error' ? 'No se pudo guardar' : 'Guardado en Borradores'}
+          </span>
+        )}
+        <button type="button" className="adm-icon-btn" onClick={onMinimize} disabled={busy} title="Minimizar" aria-label="Minimizar">—</button>
+        <button type="button" className="adm-icon-btn" onClick={close} disabled={busy} title="Cerrar (queda en Borradores)" aria-label="Cerrar">✕</button>
+      </header>
       <form ref={formRef} className="ml-compose" onSubmit={submit} onInput={touch}>
-        {draft.saved_at && <div className="ml-draft-note adm-muted">Borrador recuperado · {new Date(draft.saved_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}</div>}
         <div className="ml-from adm-muted">De: {mailbox.display_name ? `${mailbox.display_name} <${mailbox.address}>` : mailbox.address}</div>
         <label className="adm-field">
           <span>Para <small className="adm-muted">(separá varias direcciones con coma)</small></span>
@@ -136,23 +179,23 @@ export default function Compose({ mailbox, draft, onClose, onSent }) {
           <label className="adm-field"><span>CC</span><input name="cc" type="text" defaultValue={draft.cc || ''} /></label>
         )}
         <label className="adm-field"><span>Asunto</span><input name="subject" type="text" defaultValue={draft.subject || ''} /></label>
-        <label className="adm-field">
-          <span>Mensaje</span>
-          <textarea name="text" rows={10} defaultValue={draft.text || ''} autoFocus={Boolean(draft.to)} />
-        </label>
-
+        {/* Hoja del mail como la ve el destinatario: texto, firma (sola, como en
+            Outlook) y el mensaje citado. */}
+        <div className="ml-paper">
+          <textarea name="text" rows={10} aria-label="Mensaje" placeholder="Escribí tu mensaje…"
+            defaultValue={draft.text || ''} autoFocus={Boolean(draft.to)} />
+          {withSig && <SignatureFrame html={sigPreview} fit />}
+          {(draft.quoted_header || draft.quoted_body) && (
+            <details className="ml-quoted">
+              <summary>{draft.reply_to_message_id ? 'Mensaje original (se incluye abajo)' : 'Mensaje reenviado (se incluye abajo)'}</summary>
+              <pre>{draft.quoted_header}{'\n'}{draft.quoted_body}</pre>
+            </details>
+          )}
+        </div>
         <label className="ml-sig-toggle">
           <input type="checkbox" checked={withSig} onChange={(e) => { dirty.current = true; setWithSig(e.target.checked); }} />
-          Agregar firma
+          Firma
         </label>
-        {withSig && <SignatureFrame html={sigPreview} />}
-
-        {(draft.quoted_header || draft.quoted_body) && (
-          <details className="ml-quoted">
-            <summary>{draft.reply_to_message_id ? 'Mensaje original (se incluye abajo)' : 'Mensaje reenviado (se incluye abajo)'}</summary>
-            <pre>{draft.quoted_header}{'\n'}{draft.quoted_body}</pre>
-          </details>
-        )}
 
         <div className="ml-atts">
           {atts.map((a) => (
@@ -171,10 +214,9 @@ export default function Compose({ mailbox, draft, onClose, onSent }) {
           <button type="button" className="adm-btn ghost" onClick={() => fileRef.current.click()} disabled={busy}>Adjuntar</button>
           <span style={{ flex: 1 }} />
           <button type="button" className="adm-btn ghost" onClick={discard} disabled={busy} title="Borra el borrador">Descartar</button>
-          <button type="button" className="adm-btn ghost" onClick={close} disabled={busy} title="Se guarda como borrador">Cerrar</button>
           <button className="adm-btn primary" disabled={busy || uploading > 0}>{busy ? 'Enviando…' : 'Enviar'}</button>
         </div>
       </form>
-    </Modal>
+    </section>
   );
 }

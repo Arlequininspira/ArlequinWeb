@@ -5,10 +5,25 @@ import { saveSignature, uploadSignatureImage, removeSignatureImage } from './lib
 import { importSignatureHtml, sigHtmlImages } from './lib/sigHtml';
 
 // Preview exactly as the recipient sees it (white mail background).
-export function SignatureFrame({ html }) {
+// fit: la altura se ajusta al contenido (en Redactar, debajo del texto).
+// allow-same-origin sólo para medir la altura: sin allow-scripts no corre nada
+// adentro, y el HTML de la firma ya viene limpio (sigHtml.js / safeSigHtml).
+export function SignatureFrame({ html, fit = false }) {
   const doc = `<!doctype html><html><head><meta charset="utf-8"><base target="_blank">
-<style>html,body{margin:0;padding:4px 10px 10px;background:#fff}</style></head><body>${html}</body></html>`;
-  return <iframe className="ml-sig-frame" title="Vista previa de la firma" sandbox="allow-popups" srcDoc={doc} />;
+<style>html,body{margin:0;padding:${fit ? '0 12px 8px' : '4px 10px 10px'};background:#fff}img{max-width:100%;height:auto}</style></head><body>${html}</body></html>`;
+  const onLoad = (e) => {
+    if (!fit) return;
+    const f = e.currentTarget;
+    const d = f.contentDocument;
+    if (!d) return;
+    const size = () => { f.style.height = `${d.documentElement.scrollHeight}px`; };
+    size();
+    d.querySelectorAll('img').forEach((img) => img.addEventListener('load', size));
+  };
+  return (
+    <iframe className={`ml-sig-frame${fit ? ' fit' : ''}`} title="Firma" srcDoc={doc} onLoad={onLoad}
+      sandbox={fit ? 'allow-popups allow-same-origin' : 'allow-popups'} />
+  );
 }
 
 export function SignatureSettings({ mailbox, onClose, onSaved }) {
