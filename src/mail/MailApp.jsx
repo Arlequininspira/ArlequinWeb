@@ -7,8 +7,10 @@ import Compose from './Compose';
 import { SignatureSettings } from './Signature';
 import {
   myMailboxes, listMessages, unreadCount, getMessage, markRead, moveTo, deleteForever, fmtDate, bodyText,
+  loadDraft, draftHasContent,
 } from './lib/mailApi';
 import '../admin/admin.css';
+import { useTheme, ThemeButton } from '../admin/lib/theme';
 import './mail.css';
 
 const FOLDERS = [
@@ -31,7 +33,7 @@ function useSession() {
   return session;
 }
 
-function Mailbox({ session, boxes: initialBoxes }) {
+function Mailbox({ session, boxes: initialBoxes, theme, onToggleTheme }) {
   const [boxes, setBoxes] = useState(initialBoxes);
   const [box, setBox] = useState(initialBoxes[0]);
   const [sigOpen, setSigOpen] = useState(false);
@@ -46,6 +48,16 @@ function Mailbox({ session, boxes: initialBoxes }) {
   const [err, setErr] = useState(null);
   const [toast, setToast] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hasDraft, setHasDraft] = useState(false);
+  useEffect(() => { setHasDraft(draftHasContent(loadDraft(box.id))); }, [box.id]);
+
+  // Un borrador por casilla: responder/reenviar con uno pendiente pide confirmación.
+  const startDraft = (d) => {
+    if (draftHasContent(loadDraft(box.id))
+      && !window.confirm('Tenés un borrador sin enviar. ¿Reemplazarlo por este mensaje nuevo?')) return;
+    setDraft(d);
+  };
+  const compose = () => { const d = loadDraft(box.id); setDraft(draftHasContent(d) ? d : {}); };
 
   const refresh = useCallback(async () => {
     try {
@@ -94,7 +106,7 @@ function Mailbox({ session, boxes: initialBoxes }) {
     const self = box.address;
     const to = m.folder === 'sent' ? m.to_addrs : [m.reply_to[0] || m.from_addr];
     const cc = all ? [...m.to_addrs, ...m.cc_addrs].filter((a) => a !== self && !to.includes(a)) : [];
-    setDraft({
+    startDraft({
       to: to.join(', '), cc: cc.join(', '), subject: prefixed('Re', m.subject), reply_to_message_id: m.id,
       quoted_header: `El ${fmtDate(m.sent_at, true)}, ${m.from_name || m.from_addr} escribió:`,
       quoted_body: bodyText(m),
@@ -103,7 +115,7 @@ function Mailbox({ session, boxes: initialBoxes }) {
 
   const forward = () => {
     const m = open;
-    setDraft({
+    startDraft({
       to: '', subject: prefixed('Fwd', m.subject), attachments: m.attachments,
       quoted_header: `---------- Mensaje reenviado ----------\nDe: ${m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr}\nFecha: ${fmtDate(m.sent_at, true)}\nAsunto: ${m.subject}\nPara: ${m.to_addrs.join(', ')}`,
       quoted_body: bodyText(m),
@@ -125,7 +137,7 @@ function Mailbox({ session, boxes: initialBoxes }) {
             </select>
           </label>
         )}
-        <button className="adm-btn primary block ml-new" onClick={() => { setDraft({}); setMenuOpen(false); }}>✉ Redactar</button>
+        <button className="adm-btn primary block ml-new" onClick={() => { compose(); setMenuOpen(false); }}>✉ {hasDraft ? 'Seguir borrador' : 'Redactar'}</button>
         <nav>
           {FOLDERS.map((f) => (
             <button key={f.id} className={f.id === folder ? 'active' : ''} onClick={() => { setFolder(f.id); setMenuOpen(false); }}>
@@ -136,6 +148,7 @@ function Mailbox({ session, boxes: initialBoxes }) {
         </nav>
         <button className="adm-btn ghost block adm-switch" onClick={() => { setSigOpen(true); setMenuOpen(false); }}>✎ Firma</button>
         {isAdmin && <a className="adm-btn ghost block adm-switch" href="/login#cuentas">⚙ Administración</a>}
+        <ThemeButton theme={theme} onToggle={onToggleTheme} />
         <div className="adm-user">
           <span title={session.user.email}>{box.address}</span>
           <button className="adm-btn ghost small" onClick={() => supabase.auth.signOut()}>Salir</button>
@@ -190,8 +203,14 @@ function Mailbox({ session, boxes: initialBoxes }) {
       </section>
 
       {draft && (
-        <Compose mailbox={box} draft={draft} onClose={() => setDraft(null)}
-          onSent={() => { setDraft(null); flash('Mensaje enviado'); if (folder === 'sent') refresh(); }} />
+        <Compose mailbox={box} draft={draft}
+          onClose={(saved) => {
+            setDraft(null);
+            const has = draftHasContent(loadDraft(box.id));
+            setHasDraft(has);
+            if (saved && has) flash('Borrador guardado');
+          }}
+          onSent={() => { setDraft(null); setHasDraft(false); flash('Mensaje enviado'); if (folder === 'sent') refresh(); }} />
       )}
       {sigOpen && (
         <SignatureSettings mailbox={box} onClose={() => setSigOpen(false)}
@@ -209,6 +228,7 @@ function Mailbox({ session, boxes: initialBoxes }) {
 
 export default function MailApp() {
   const session = useSession();
+  const [theme, toggleTheme] = useTheme();
   const [boxes, setBoxes] = useState(undefined);
   const [denied, setDenied] = useState(false);
 
@@ -242,7 +262,7 @@ export default function MailApp() {
   return (
     <div className="adm-root">
       {session
-        ? <Mailbox session={session} boxes={boxes} />
+        ? <Mailbox session={session} boxes={boxes} theme={theme} onToggleTheme={toggleTheme} />
         : <Login denied={denied} subtitle="Correo @arlequin.com.ar" deniedMessage="Ese usuario no tiene una casilla de correo asignada." />}
     </div>
   );

@@ -9,6 +9,7 @@ import Resumen from './pages/Resumen';
 import Gastos from './pages/Gastos';
 import Cuentas, { lockVault } from './pages/Cuentas';
 import Clientes from './pages/Clientes';
+import { useTheme, ThemeButton } from './lib/theme';
 import './admin.css';
 
 const TABS = [
@@ -47,7 +48,7 @@ function useSession() {
   return { session, isAdmin, denied };
 }
 
-function Shell({ session }) {
+function Shell({ session, theme, onToggleTheme }) {
   const [tab, setTab] = useState(() => {
     const h = location.hash.slice(1);
     return TABS.some((t) => t.id === h) ? h : 'resumen';
@@ -80,6 +81,7 @@ function Shell({ session }) {
           ))}
         </nav>
         <a className="adm-btn ghost block adm-switch" href="/mails">✉ Ir al correo</a>
+        <ThemeButton theme={theme} onToggle={onToggleTheme} />
         <div className="adm-user">
           <span title={session.user.email}>{session.user.email}</span>
           <button className="adm-btn ghost small" onClick={() => supabase.auth.signOut()}>Salir</button>
@@ -101,6 +103,7 @@ function Shell({ session }) {
 
 export default function AdminApp() {
   const { session, isAdmin, denied } = useSession();
+  const [theme, toggleTheme] = useTheme();
 
   useEffect(() => {
     document.title = 'Arlequín · Administración';
@@ -135,7 +138,7 @@ export default function AdminApp() {
     <div className="adm-root">
       {session ? (
         <StoreProvider>
-          <Shell session={session} />
+          <Shell session={session} theme={theme} onToggleTheme={toggleTheme} />
         </StoreProvider>
       ) : (
         <Login denied={denied} />

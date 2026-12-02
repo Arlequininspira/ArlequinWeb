@@ -44,23 +44,61 @@ export function splitSignature(saved = '') {
 export const joinSignature = (above = '', below = '') =>
   below.trim() ? `${above.trimEnd()}\n${IMAGE_MARKER}\n${below.trim()}` : above.trimEnd();
 
+// Texto escapado con links clickeables: URLs, www., mails y teléfonos (+54…).
+function linkify(line) {
+  return esc(line).replace(
+    /(https?:\/\/[^\s<]+)|(www\.[^\s<]+)|([\w.+-]+@[\w-]+(?:\.[\w-]+)+)|(\+\d[\d\s-]{7,}\d)/g,
+    (m, url, www, mail, tel) => {
+      const href = url || (www && `https://${www}`) || (mail && `mailto:${mail}`) || `tel:${tel.replace(/[\s-]/g, '')}`;
+      return `<a href="${href}" target="_blank" style="color:#222;text-decoration:none">${m}</a>`;
+    },
+  );
+}
+
 const block = (text, boldFirst, pad) => {
   const lines = text ? text.split('\n') : [];
   if (!lines.length) return '';
   return `<tr><td style="font-size:14px;line-height:1.45;padding:${pad};color:#222">${lines
-    .map((l, i) => (boldFirst && i === 0 ? `<b>${esc(l)}</b>` : esc(l))).join('<br>')}</td></tr>`;
+    .map((l, i) => (boldFirst && i === 0 ? `<b>${linkify(l)}</b>` : linkify(l))).join('<br>')}</td></tr>`;
 };
 
-// Arriba: primera línea en negrita (el nombre). Imagen clickeable. Abajo: texto libre.
-export function signatureHtml(saved = '') {
+const safeUrl = (u, schemes = /^https:\/\//i) => (typeof u === 'string' && schemes.test(u.trim()) ? u.trim() : '');
+export const safeLink = (u) => safeUrl(u, /^(https?:\/\/|mailto:|tel:)/i);
+
+// Imagen propia de la casilla (bucket mail-sig). Se muestra a 480px de ancho
+// (se sube a 960px para pantallas retina). Toda la imagen lleva a un link.
+function customImageHtml(src, link) {
+  const img = `<img src="${esc(src)}" width="480" alt="Firma" style="display:block;border:0;width:480px;max-width:100%;height:auto">`;
+  const href = safeLink(link);
+  return href ? `<a href="${esc(href)}" target="_blank" style="text-decoration:none">${img}</a>` : img;
+}
+
+// Firma HTML importada (src/mail/lib/sigHtml.js ya la limpia al importar).
+// Acá, segunda barrera por si la columna se editó a mano: si trae algo
+// ejecutable o imágenes no-https, se ignora y va la imagen por defecto.
+const UNSAFE_HTML = /<\s*(script|style|iframe|object|embed|form|input|link|meta|svg|math)\b|\son\w+\s*=|javascript:|data:|\ssrc\s*=\s*(?!["']?\s*https:)/i;
+export const safeSigHtml = (h) => (typeof h === 'string' && h.trim() && h.length <= 60000 && !UNSAFE_HTML.test(h) ? h.trim() : '');
+
+// opts: { html, imageUrl, imageLink } de la casilla. Prioridad: HTML propio →
+// imagen propia → imagen fija de /firma.
+// Arriba: primera línea en negrita (el nombre). Imagen. Abajo: texto libre.
+export function signatureHtml(saved = '', opts = {}) {
   const { above, below } = splitSignature(saved);
+  const own = safeSigHtml(opts.html);
+  const src = safeUrl(opts.imageUrl);
+  const middle = own || (src ? customImageHtml(src, opts.imageLink) : imageHtml());
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;font-family:Arial,Helvetica,sans-serif;border-collapse:collapse">
-${block(above, true, '0 0 10px')}<tr><td style="padding:0">${imageHtml()}</td></tr>
+${block(above, true, '0 0 10px')}<tr><td style="padding:0">${middle}</td></tr>
 ${block(below, false, '10px 0 0')}</table>`;
 }
 
-export function signatureText(saved = '') {
+export function signatureText(saved = '', opts = {}) {
   const { above, below } = splitSignature(saved);
-  return ['-- ', above, 'Arlequín · Diseño Web, UX & UI y Soluciones Digitales', below]
+  const own = safeSigHtml(opts.html);
+  // Versión texto de una firma HTML: los alt de sus imágenes (nombre, WhatsApp, mail…).
+  const alts = own ? [...own.matchAll(/\salt="([^"]+)"/g)].map((m) => m[1]).join('\n') : '';
+  return ['-- ', above, alts, own || safeUrl(opts.imageUrl) ? '' : 'Arlequín · Diseño Web, UX & UI y Soluciones Digitales', below]
     .filter(Boolean).join('\n');
 }
+
+export const signatureOpts = (box = {}) => ({ html: box.signature_html, imageUrl: box.signature_image_url, imageLink: box.signature_image_link });

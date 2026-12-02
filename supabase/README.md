@@ -58,6 +58,10 @@ para instalaciones desde cero.
 - `007_mail_shared.sql` — logins extra por casilla (`mailbox_members`); cada uno ve sólo lo suyo.
 - `009_mail_aliases.sql` — alias sin bandeja propia (`mail_aliases`): `comercial@` se reparte a las
   casillas de Ariel y Lucas y se reenvía a sus Gmail (cada reenvío cuenta para el límite de Resend).
+- `011_mail_signature_image.sql` — firma propia por casilla: imagen con un link o firma HTML
+  importada (bucket público `mail-sig`). Sin firma propia va la imagen fija de `/firma`.
+- `012_firmas_lucas_ariel.sql` — carga las firmas HTML de lucas@ y ariel@ (imágenes en
+  `public/Firma/lucas|ariel/`: deployar antes).
 
 ## Correo `/mails`
 Webmail propio: cada usuario de Supabase con una casilla asignada entra en
