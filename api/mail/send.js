@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import {
   env, db, resend, storageSignedUrl, userFromRequest, addressList, isEmail, snippetOf, json,
 } from '../_lib/mail.js';
-import { signatureHtml, signatureText } from '../_lib/signature.js';
+import { signatureHtml, signatureText, signatureOpts } from '../_lib/signature.js';
 
 export const maxDuration = 30;
 const MAX_RCPT = 50;
@@ -45,14 +45,15 @@ export async function POST(request) {
   const qBody = String(b.quoted_body || '').slice(0, 300000);
   const withSig = b.signature === true;
   const sigExtra = box.signature_text || '';
+  const sigOpts = signatureOpts(box);
   const text = [
     body,
-    withSig ? `\n${signatureText(sigExtra)}` : '',
+    withSig ? `\n${signatureText(sigExtra, sigOpts)}` : '',
     qHeader || qBody ? `\n${qHeader}\n${qBody.split('\n').map((l) => `> ${l}`).join('\n')}` : '',
   ].filter(Boolean).join('\n');
   const html = wrapHtml([
     linesToHtml(body),
-    withSig ? signatureHtml(sigExtra) : '',
+    withSig ? signatureHtml(sigExtra, sigOpts) : '',
     qHeader || qBody
       ? `<br><div style="color:#555">${linesToHtml(qHeader)}</div><blockquote style="margin:4px 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex;color:#555">${linesToHtml(qBody)}</blockquote>`
       : '',

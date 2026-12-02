@@ -6,8 +6,56 @@ const LIST_COLS = 'id,folder,from_addr,from_name,to_addrs,cc_addrs,subject,snipp
 export const myMailboxes = () =>
   q(supabase.from('mailboxes').select('*').order('address'));
 
-export const saveSignature = (mailboxId, signature_text, signature_enabled) =>
-  q(supabase.from('mailboxes').update({ signature_text, signature_enabled }).eq('id', mailboxId).select('*'));
+// fields: { signature_text, signature_enabled, signature_image_url?, signature_image_link? }
+export const saveSignature = (mailboxId, fields) =>
+  q(supabase.from('mailboxes').update(fields).eq('id', mailboxId).select('*'));
+
+// Firma con imagen propia: se achica a 960px de ancho (se ve a 480, nítida en
+// retina) y se sube al bucket público mail-sig. Devuelve la URL pública.
+const SIG_MAX_W = 960;
+async function shrinkImage(file) {
+  if (file.type === 'image/gif') return file; // animado: tal cual
+  const bmp = await createImageBitmap(file);
+  if (bmp.width <= SIG_MAX_W && file.size < 400 * 1024) return file;
+  const w = Math.min(SIG_MAX_W, bmp.width);
+  const h = Math.round(bmp.height * (w / bmp.width));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const type = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('No se pudo procesar la imagen.'))), type, 0.9));
+}
+
+// raw: subir tal cual (recortes de una firma HTML, ya tienen su tamaño).
+export async function uploadSignatureImage(mailboxId, file, { raw = false } = {}) {
+  if (!/^image\/(png|jpeg|gif)$/.test(file.type)) throw new Error('Usá una imagen PNG, JPG o GIF.');
+  const blob = raw ? file : await shrinkImage(file);
+  if (blob.size > 2 * 1024 * 1024) throw new Error('La imagen supera 2 MB.');
+  const ext = blob.type === 'image/jpeg' ? 'jpg' : blob.type === 'image/gif' ? 'gif' : 'png';
+  const path = `${mailboxId}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await supabase.storage.from('mail-sig').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
+  if (error) throw new Error(error.message);
+  return supabase.storage.from('mail-sig').getPublicUrl(path).data.publicUrl;
+}
+
+// Borra una imagen vieja de la firma (best effort).
+export async function removeSignatureImage(url) {
+  const m = /\/mail-sig\/(.+)$/.exec(url || '');
+  if (m) await supabase.storage.from('mail-sig').remove([decodeURIComponent(m[1])]).catch(() => {});
+}
+
+// ── Borrador (localStorage, uno por casilla) ────────────────────────────
+const draftKey = (mailboxId) => `ml-draft:${mailboxId}`;
+export function loadDraft(mailboxId) {
+  try { return JSON.parse(localStorage.getItem(draftKey(mailboxId)) || 'null'); } catch { return null; }
+}
+export function saveDraft(mailboxId, d) {
+  try { localStorage.setItem(draftKey(mailboxId), JSON.stringify({ ...d, saved_at: Date.now() })); } catch { /* lleno */ }
+}
+export const clearDraft = (mailboxId) => { try { localStorage.removeItem(draftKey(mailboxId)); } catch { /* */ } };
+export const draftHasContent = (d) => Boolean(d && (d.to?.trim() || d.cc?.trim() || d.subject?.trim() || d.text?.trim() || d.attachments?.length));
 
 export function listMessages(mailboxId, folder, search = '') {
   let query = supabase.from('mail_messages').select(LIST_COLS)

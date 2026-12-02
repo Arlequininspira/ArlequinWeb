@@ -36,10 +36,18 @@ export default function Gastos() {
     (kind === 'todos' || t.kind === kind) &&
     (cat === 'todas' || t.category === cat) &&
     (!search || `${t.description ?? ''} ${t.category} ${clientName(t.client_id) ?? ''} ${partnerLabel(t.paid_by)}`.toLowerCase().includes(search.toLowerCase())));
-  const rows = filtered.filter((t) =>
-    who === 'todos' || (who === 'nadie' ? !t.paid_by : t.paid_by === who));
+  const byWho = (t) => who === 'todos' || (who === 'nadie' ? !t.paid_by : t.paid_by === who);
+  const rows = filtered.filter(byWho);
 
   const tot = totals(rows);
+  // Caja: lo que sobró (o faltó) de los meses anteriores pasa al mes elegido.
+  // Usa todos los movimientos (sin filtros de tipo/categoría/búsqueda), sólo el de socio.
+  const carry = useMemo(() => totals(month === 'todos' ? [] : transactions.filter((t) => t.date < `${month}-01` && byWho(t))),
+    [transactions, month, who]); // eslint-disable-line react-hooks/exhaustive-deps
+  const monthAll = useMemo(() => totals(transactions.filter((t) => (month === 'todos' || t.date.startsWith(month)) && byWho(t))),
+    [transactions, month, who]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bal = (o) => o.in - o.out;
+  const filtersOn = kind !== 'todos' || cat !== 'todas' || Boolean(search);
   const whoLabel = who === 'nadie' ? 'Sin asignar' : partnerLabel(who);
 
   const exportCSV = () => downloadCSV(`movimientos-${month}.csv`, [
@@ -51,12 +59,21 @@ export default function Gastos() {
   return (
     <div className="adm-page">
       <section className="adm-stats">
-        {CURRENCIES.map((c) => (tot[c].in || tot[c].out || c === 'ARS') && (
+        {CURRENCIES.map((c) => (tot[c].in || tot[c].out || carry[c].in || carry[c].out || c === 'ARS') && (
           <div key={c} className="adm-stat-group">
+            {month !== 'todos' && (
+              <div className={`adm-stat ${bal(carry[c]) >= 0 ? 'in' : 'out'}`}>
+                <span>Saldo anterior {c}{who !== 'todos' && ` · ${whoLabel}`}</span><b>{money(bal(carry[c]), c)}</b>
+                <em>arrastrado de meses anteriores</em></div>
+            )}
             <div className="adm-stat in"><span>Ingresos {c}{who !== 'todos' && ` · ${whoLabel}`}</span><b>{money(tot[c].in, c)}</b></div>
             <div className="adm-stat out"><span>Gastos {c}{who !== 'todos' && ` · ${whoLabel}`}</span><b>{money(tot[c].out, c)}</b></div>
             <div className={`adm-stat ${tot[c].in - tot[c].out >= 0 ? 'in' : 'out'}`}>
-              <span>Balance {c}{who !== 'todos' && ` · ${whoLabel}`}</span><b>{money(tot[c].in - tot[c].out, c)}</b></div>
+              <span>Balance {month === 'todos' ? '' : 'del mes '}{c}{who !== 'todos' && ` · ${whoLabel}`}</span><b>{money(tot[c].in - tot[c].out, c)}</b>
+              {filtersOn && <em>sólo lo filtrado</em>}</div>
+            <div className={`adm-stat on ${bal(carry[c]) + bal(monthAll[c]) >= 0 ? 'in' : 'out'}`}>
+              <span>Disponible {c}{who !== 'todos' && ` · ${whoLabel}`}</span><b>{money(bal(carry[c]) + bal(monthAll[c]), c)}</b>
+              <em>{month === 'todos' ? 'caja total' : `caja al cierre de ${monthLabel(month)}`}</em></div>
           </div>
         ))}
       </section>
