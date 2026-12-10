@@ -67,6 +67,18 @@ async function store(emailId) {
     blobs.push({ meta: f, bytes: new Uint8Array(await res.arrayBuffer()) });
   }
 
+  // Sent from our own panel → the "sent" copy holds the exact To/Cc the sender
+  // typed; trust it over anything the provider reports.
+  const msgId = mail.message_id || h['message-id'] || null;
+  const toAddrs = headerAddrs(h.to, mail.to);
+  const ccAddrs = headerAddrs(h.cc, mail.cc);
+  let recipients = { to_addrs: toAddrs, cc_addrs: ccAddrs };
+  if (msgId) {
+    const ids = [...new Set([msgId, `<${msgId.replace(/^<|>$/g, '')}>`, msgId.replace(/^<|>$/g, '')])];
+    const [own] = await db(`mail_messages?select=to_addrs,cc_addrs&folder=eq.sent&message_id=in.(${inList(ids)})&limit=1`).catch(() => []);
+    if (own?.to_addrs?.length) recipients = { to_addrs: own.to_addrs, cc_addrs: own.cc_addrs || [] };
+  }
+
   let stored = 0;
   for (const box of boxes) {
     const [row] = await db('mail_messages?on_conflict=mailbox_id,resend_id', {
@@ -76,15 +88,14 @@ async function store(emailId) {
         mailbox_id: box.id,
         folder: 'inbox',
         resend_id: mail.id,
-        message_id: mail.message_id || h['message-id'] || null,
+        message_id: msgId,
         in_reply_to: h['in-reply-to'] || null,
         refs: h['references'] || null,
         from_addr: from.address,
         from_name: from.name,
         // Shown To/Cc come from the message headers: mail.to/mail.cc can hold the
         // envelope recipient (our casilla), which hid the real addressee.
-        to_addrs: headerAddrs(h.to, mail.to),
-        cc_addrs: headerAddrs(h.cc, mail.cc),
+        ...recipients,
         reply_to: headerAddrs(h['reply-to'], mail.reply_to),
         subject: mail.subject || '',
         snippet: snippetOf(mail.text, mail.html),
