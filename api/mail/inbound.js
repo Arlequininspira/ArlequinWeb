@@ -81,9 +81,11 @@ async function store(emailId) {
         refs: h['references'] || null,
         from_addr: from.address,
         from_name: from.name,
-        to_addrs: addressList(mail.to),
-        cc_addrs: addressList(mail.cc),
-        reply_to: addressList(mail.reply_to),
+        // Shown To/Cc come from the message headers: mail.to/mail.cc can hold the
+        // envelope recipient (our casilla), which hid the real addressee.
+        to_addrs: headerAddrs(h.to, mail.to),
+        cc_addrs: headerAddrs(h.cc, mail.cc),
+        reply_to: headerAddrs(h['reply-to'], mail.reply_to),
         subject: mail.subject || '',
         snippet: snippetOf(mail.text, mail.html),
         text_body: mail.text || null,
@@ -137,6 +139,14 @@ async function forward(mail, from, forwards, files) {
     sent += to.length;
   }
   return sent;
+}
+
+// Bare addresses from a raw header ("Pérez, Juan" <a@b.com>, c@d.com); quoted
+// names may contain commas, so pick addresses out instead of splitting.
+function headerAddrs(header, fallback) {
+  const found = String(header || '').match(/[^\s<>,;:"'()[\]]+@[^\s<>,;:"'()[\]]+\.[^\s<>,;:"'()[\]]+/g) || [];
+  const out = [...new Set(found.map((a) => a.toLowerCase()))];
+  return out.length ? out : addressList(fallback);
 }
 
 const inList = (addrs) => encodeURIComponent(addrs.map((a) => `"${a.replace(/"/g, '')}"`).join(','));
