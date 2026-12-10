@@ -68,14 +68,19 @@ async function store(emailId) {
   }
 
   // Sent from our own panel → the "sent" copy holds the exact To/Cc the sender
-  // typed; trust it over anything the provider reports.
+  // typed; trust it over the headers the provider reports.
   const msgId = mail.message_id || h['message-id'] || null;
   const toAddrs = headerAddrs(h.to, mail.to);
   const ccAddrs = headerAddrs(h.cc, mail.cc);
   let recipients = { to_addrs: toAddrs, cc_addrs: ccAddrs };
-  if (msgId) {
-    const ids = [...new Set([msgId, `<${msgId.replace(/^<|>$/g, '')}>`, msgId.replace(/^<|>$/g, '')])];
-    const [own] = await db(`mail_messages?select=to_addrs,cc_addrs&folder=eq.sent&message_id=in.(${inList(ids)})&limit=1`).catch(() => []);
+  // The provider rewrites Message-ID on send, so match the sent copy by
+  // sender + subject + the last 15 minutes instead.
+  if (from.address) {
+    const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const [own] = await db(`mail_messages?select=to_addrs,cc_addrs&folder=eq.sent`
+      + `&from_addr=eq.${encodeURIComponent(from.address)}`
+      + `&subject=eq.${encodeURIComponent(mail.subject || '')}`
+      + `&sent_at=gte.${encodeURIComponent(since)}&order=sent_at.desc&limit=1`).catch(() => []);
     if (own?.to_addrs?.length) recipients = { to_addrs: own.to_addrs, cc_addrs: own.cc_addrs || [] };
   }
 
