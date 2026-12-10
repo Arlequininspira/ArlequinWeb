@@ -36,7 +36,8 @@ export default function Resumen() {
   const max = Math.max(1, ...series.flatMap((s) => [s.in, s.out]));
 
   const monthlyRecurringIncome = projects
-    .filter((p) => p.billing_type === 'mensual' && p.status === 'activo' && p.currency === cur)
+    .filter((p) => p.billing_type === 'mensual' && p.status === 'activo' && p.currency === cur &&
+      p.start_date.slice(0, 7) <= monthISO())
     .reduce((a, p) => a + Number(p.amount), 0);
 
   return (

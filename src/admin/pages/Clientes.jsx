@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { supabase, q } from '../lib/supabase';
 import { useStore } from '../lib/store';
-import { CURRENCIES, money, dateAR, todayISO, monthISO } from '../lib/format';
+import { CURRENCIES, money, dateAR, todayISO, monthISO, monthLabel } from '../lib/format';
 import { Modal, Field, Form, Empty, ConfirmButton, num, str } from '../components/ui';
 import { ChargeModal } from './Resumen';
 import { DomainModal, RenewDomainModal } from '../components/DomainModals';
@@ -25,6 +25,11 @@ export default function Clientes() {
 
   const month = monthISO();
   const paidThisMonth = new Set(transactions.filter((t) => t.period === month).map((t) => t.project_id));
+  // A one-off job counts as paid once any income is linked to it. Older charges
+  // saved without project_id match by client + same amount and currency.
+  const isUniquePaid = (p) => transactions.some((t) => t.kind === 'ingreso' && (
+    t.project_id === p.id ||
+    (!t.project_id && t.client_id === p.client_id && t.currency === p.currency && Number(t.amount) === Number(p.amount))));
 
   return (
     <div className="adm-page">
@@ -76,8 +81,12 @@ export default function Clientes() {
                       </span>
                       {Number(p.amount) === 0
                         ? <span className="adm-tag">Sin cobro</span>
+                        : p.billing_type === 'mensual' && p.start_date?.slice(0, 7) > month
+                          ? <span className="adm-tag" title="Todavía no empieza a cobrarse">Desde {monthLabel(p.start_date.slice(0, 7))}</span>
                         : p.billing_type === 'mensual' && paidThisMonth.has(p.id)
                           ? <span className="adm-tag ingreso">Mes cobrado</span>
+                        : p.billing_type === 'unico' && isUniquePaid(p)
+                          ? <span className="adm-tag ingreso">Cobrado</span>
                           : <button className="adm-btn small primary" onClick={() => setCharge({ project: p, period: month })}>Cobrar</button>}
                       <button className="adm-icon-btn" onClick={() => setEditProject(p)} aria-label="Editar trabajo" title="Editar trabajo">✎</button>
                       {domains.some((d) => d.project_id === p.id) && (
