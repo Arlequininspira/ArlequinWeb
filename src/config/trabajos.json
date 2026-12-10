@@ -12,5 +12,12 @@
     "descripcion": ["Sitio de la escuela", "parkourintegral.com"],
     "url": "https://parkourintegral.com/",
     "logo": "/Trabajos/parkourintegral-logo.webp"
+  },
+  {
+    "nombre": "Criptomago",
+    "tipo": "Sitio web",
+    "descripcion": ["Sitio de los libros de Josué González", "criptomago.com"],
+    "url": "https://www.criptomago.com/",
+    "logo": "/Trabajos/criptomago-logo.webp"
   }
 ]
