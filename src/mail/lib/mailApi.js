@@ -151,7 +151,9 @@ export async function attachmentUrl(path, filename) {
 
 export async function uploadAttachment(mailboxId, file) {
   const name = file.name.replace(/[\\/\x00-\x1f]/g, '_').slice(0, 150) || 'archivo';
-  const path = `${mailboxId}/out/${crypto.randomUUID()}/${name}`;
+  // Storage keys reject accents/ñ and most symbols; the real name travels in `filename`.
+  const key = name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.\-()]/g, '_') || 'archivo';
+  const path = `${mailboxId}/out/${crypto.randomUUID()}/${key}`;
   const { error } = await supabase.storage.from('mail').upload(path, file, { contentType: file.type || 'application/octet-stream' });
   if (error) throw new Error(error.message);
   return { storage_path: path, filename: name, content_type: file.type || null, size: file.size };

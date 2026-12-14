@@ -3,7 +3,7 @@
 // attachments are downloaded (signed URLs, 1 h) and copied to Supabase Storage.
 import { randomUUID } from 'node:crypto';
 import {
-  env, db, storageUpload, resend, verifyWebhook, parseAddress, addressList, snippetOf, safeName, json,
+  env, db, storageUpload, resend, verifyWebhook, parseAddress, addressList, snippetOf, safeName, storageName, json,
 } from '../_lib/mail.js';
 
 export const maxDuration = 60;
@@ -111,13 +111,24 @@ async function store(emailId) {
         sent_at: mail.created_at || new Date().toISOString(),
       },
     });
-    if (!row) continue; // duplicate retry: already stored
-    stored++;
+    let msgRow = row;
+    if (!msgRow) {
+      // Duplicate (webhook retry/replay): the message is stored, but a failed
+      // earlier attempt may have left it without its attachments — fill them in.
+      if (!blobs.length) continue;
+      const [dup] = await db(`mail_messages?select=id&mailbox_id=eq.${box.id}&resend_id=eq.${encodeURIComponent(mail.id)}`);
+      if (!dup) continue;
+      const have = await db(`mail_attachments?select=id&message_id=eq.${dup.id}&limit=1`);
+      if (have.length) continue;
+      msgRow = dup;
+    } else {
+      stored++;
+    }
     const atts = [];
     for (const { meta, bytes } of blobs) {
-      const path = `${box.id}/in/${randomUUID()}/${safeName(meta.filename)}`;
+      const path = `${box.id}/in/${randomUUID()}/${storageName(meta.filename)}`;
       await storageUpload(path, bytes, meta.content_type);
-      atts.push({ message_id: row.id, filename: safeName(meta.filename), content_type: meta.content_type || null, size: meta.size ?? bytes.length, storage_path: path });
+      atts.push({ message_id: msgRow.id, filename: safeName(meta.filename), content_type: meta.content_type || null, size: meta.size ?? bytes.length, storage_path: path });
     }
     if (atts.length) await db('mail_attachments', { method: 'POST', body: atts, prefer: 'return=minimal' });
   }
