@@ -1,5 +1,55 @@
 import { useEffect, useMemo, useState } from 'react';
-import { attachmentUrl, fmtDate, fmtSize } from './lib/mailApi';
+import { attachmentUrl, attachmentPreviewUrl, previewType, fmtDate, fmtSize } from './lib/mailApi';
+
+// Short type label for the attachment card badge.
+function kindOf(a) {
+  const ext = (a.filename || '').split('.').pop().toLowerCase();
+  if (ext === 'pdf') return { label: 'PDF', cls: 'pdf' };
+  if (/^(png|jpe?g|gif|webp|bmp|svg|heic)$/.test(ext)) return { label: 'IMG', cls: 'img' };
+  if (/^(docx?|odt|rtf|txt)$/.test(ext)) return { label: 'DOC', cls: 'doc' };
+  if (/^(xlsx?|ods|csv)$/.test(ext)) return { label: 'XLS', cls: 'xls' };
+  if (/^(pptx?|odp|key)$/.test(ext)) return { label: 'PPT', cls: 'ppt' };
+  if (/^(zip|rar|7z|gz|tar)$/.test(ext)) return { label: 'ZIP', cls: 'zip' };
+  return { label: ext && ext.length <= 4 ? ext.toUpperCase() : 'FILE', cls: 'file' };
+}
+
+function AttachmentPreview({ att, onClose, onDownload }) {
+  const [url, setUrl] = useState(null);
+  const [err, setErr] = useState(null);
+  const isPdf = previewType(att) === 'application/pdf';
+
+  useEffect(() => {
+    let alive = true;
+    let made = null;
+    attachmentPreviewUrl(att)
+      .then((u) => { made = u; if (alive) setUrl(u); else URL.revokeObjectURL(u); })
+      .catch((e) => alive && setErr(e.message));
+    return () => { alive = false; if (made) URL.revokeObjectURL(made); };
+  }, [att]);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="ml-preview" role="dialog" aria-modal="true" aria-label={`Vista previa de ${att.filename}`}>
+      <div className="ml-preview-bar">
+        <span className="ml-preview-name" title={att.filename}>{att.filename}</span>
+        <button className="adm-btn primary small" onClick={onDownload}>Descargar</button>
+        <button className="adm-btn ghost small" onClick={onClose} aria-label="Cerrar vista previa">✕ Cerrar</button>
+      </div>
+      <div className="ml-preview-body">
+        {err && <p className="adm-error">{err}</p>}
+        {!err && !url && <p className="adm-muted">Cargando vista previa…</p>}
+        {url && (isPdf
+          ? <iframe title={att.filename} src={url} />
+          : <img src={url} alt={att.filename} />)}
+      </div>
+    </div>
+  );
+}
 
 // Received HTML is untrusted: rendered in a sandboxed iframe (no scripts, no
 // same-origin access) with a CSP that blocks remote content unless the user
@@ -30,7 +80,8 @@ const isTrusted = (addr = '') => TRUSTED_DOMAINS.includes(addr.split('@')[1]) ||
 export default function MessageView({ msg, onReply, onReplyAll, onForward, onTrash, onRestore, onDelete, onToggleRead, onBack }) {
   const [remote, setRemote] = useState(() => isTrusted(msg.from_addr));
   const [err, setErr] = useState(null);
-  useEffect(() => { setRemote(isTrusted(msg.from_addr)); setErr(null); }, [msg.id, msg.from_addr]);
+  const [preview, setPreview] = useState(null);
+  useEffect(() => { setRemote(isTrusted(msg.from_addr)); setErr(null); setPreview(null); }, [msg.id, msg.from_addr]);
 
   const doc = useMemo(() => (msg.html_body ? frameDoc(msg.html_body, remote) : null), [msg.html_body, remote]);
   const who = msg.from_name ? `${msg.from_name} <${msg.from_addr}>` : msg.from_addr;
@@ -74,15 +125,39 @@ export default function MessageView({ msg, onReply, onReplyAll, onForward, onTra
       </header>
 
       {msg.attachments?.length > 0 && (
-        <div className="ml-atts">
-          {msg.attachments.map((a) => (
-            <button key={a.id} className="ml-att" onClick={() => download(a)} title="Descargar">
-              📎 {a.filename} <small>{fmtSize(a.size)}</small>
-            </button>
-          ))}
-        </div>
+        <section className="ml-files" aria-label="Adjuntos">
+          <div className="ml-files-head">
+            📎 {msg.attachments.length === 1 ? '1 adjunto' : `${msg.attachments.length} adjuntos`}
+          </div>
+          <div className="ml-files-list">
+            {msg.attachments.map((a) => {
+              const k = kindOf(a);
+              const canPreview = Boolean(previewType(a));
+              return (
+                <div key={a.id} className="ml-file">
+                  <button
+                    className="ml-file-main"
+                    onClick={() => (canPreview ? setPreview(a) : download(a))}
+                    title={canPreview ? 'Ver vista previa' : 'Descargar'}
+                  >
+                    <span className={`ml-file-badge ${k.cls}`}>{k.label}</span>
+                    <span className="ml-file-info">
+                      <span className="ml-file-name">{a.filename}</span>
+                      <small>{fmtSize(a.size)}</small>
+                    </span>
+                  </button>
+                  <div className="ml-file-actions">
+                    {canPreview && <button className="adm-btn small" onClick={() => setPreview(a)}>Ver</button>}
+                    <button className="adm-btn primary small" onClick={() => download(a)}>Descargar</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
       {err && <p className="adm-error">{err}</p>}
+      {preview && <AttachmentPreview att={preview} onClose={() => setPreview(null)} onDownload={() => download(preview)} />}
 
       {doc && hasRemote(msg.html_body) && !remote && (
         <div className="ml-remote">

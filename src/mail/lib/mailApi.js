@@ -149,6 +149,29 @@ export async function attachmentUrl(path, filename) {
   return data.signedUrl;
 }
 
+// Only formats the browser renders without running sender code: PDF (sandboxed
+// viewer) and raster images. SVG/HTML are excluded — as a same-origin blob they
+// could run script.
+const PREVIEW_TYPES = {
+  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
+};
+export function previewType(a) {
+  const ext = (a.filename || '').split('.').pop().toLowerCase();
+  const ct = (a.content_type || '').toLowerCase();
+  if (PREVIEW_TYPES[ext]) return PREVIEW_TYPES[ext];
+  return Object.values(PREVIEW_TYPES).includes(ct) ? ct : null;
+}
+
+// Blob URL with a forced, safe MIME type (never trusts the stored one).
+export async function attachmentPreviewUrl(a) {
+  const type = previewType(a);
+  if (!type) throw new Error('Este tipo de archivo no tiene vista previa.');
+  const { data, error } = await supabase.storage.from('mail').download(a.storage_path);
+  if (error) throw new Error(error.message);
+  return URL.createObjectURL(new Blob([data], { type }));
+}
+
 export async function uploadAttachment(mailboxId, file) {
   const name = file.name.replace(/[\\/\x00-\x1f]/g, '_').slice(0, 150) || 'archivo';
   // Storage keys reject accents/ñ and most symbols; the real name travels in `filename`.
