@@ -54,6 +54,61 @@
 .ml-att small { color: var(--adm-muted); }
 .ml-att .adm-icon-btn { padding: 0 2px; }
 
+/* Received attachments: prominent cards above the body. */
+.ml-files {
+  border: 1px solid var(--adm-border); border-left: 3px solid var(--adm-accent);
+  border-radius: 10px; background: var(--adm-accent-soft); padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.ml-files-head { font-size: 13px; font-weight: 600; color: var(--adm-text); }
+.ml-files-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.ml-file {
+  display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; flex: 0 1 420px;
+  background: var(--adm-surface); border: 1px solid var(--adm-border); border-radius: 10px; padding: 8px 10px;
+  transition: border-color .15s, box-shadow .15s;
+}
+.ml-file:hover { border-color: var(--adm-accent); box-shadow: 0 2px 10px rgba(0, 0, 0, .12); }
+.ml-file-main {
+  display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;
+  background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.ml-file-main:focus-visible { outline: 2px solid var(--adm-accent); outline-offset: 3px; border-radius: 6px; }
+.ml-file-badge {
+  flex: none; width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; letter-spacing: .03em; color: #fff; background: #6b7280;
+}
+.ml-file-badge.pdf { background: #d93025; }
+.ml-file-badge.img { background: #7c3aed; }
+.ml-file-badge.doc { background: #1a73e8; }
+.ml-file-badge.xls { background: #188038; }
+.ml-file-badge.ppt { background: #e8710a; }
+.ml-file-badge.zip { background: #a16207; }
+.ml-file-info { display: flex; flex-direction: column; min-width: 0; }
+.ml-file-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-file-info small { color: var(--adm-muted); font-size: 12px; }
+.ml-file-actions { display: flex; gap: 6px; flex: none; }
+
+/* Attachment preview overlay. */
+.ml-preview {
+  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column;
+  background: rgba(5, 8, 20, .86); padding: 16px; gap: 10px;
+}
+.ml-preview-bar { display: flex; align-items: center; gap: 8px; color: #fff; }
+.ml-preview-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-preview-bar .adm-btn.ghost { color: #fff; }
+.ml-preview-body {
+  flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--adm-radius); overflow: hidden;
+}
+.ml-preview-body iframe { width: 100%; height: 100%; border: 0; background: #fff; border-radius: var(--adm-radius); }
+.ml-preview-body img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; background: #fff; }
+.ml-preview-body p { color: #fff; }
+
+@media (max-width: 640px) {
+  .ml-file { flex-basis: 100%; }
+  .ml-preview { padding: 8px; }
+}
+
 .ml-remote {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; color: var(--adm-muted);
   background: var(--adm-accent-soft); border-radius: 8px; padding: 8px 12px;
