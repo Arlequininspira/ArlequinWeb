@@ -130,4 +130,9 @@ export function snippetOf(text, html) {
 
 export const safeName = (n) => String(n || 'archivo').replace(/[\\/\x00-\x1f]/g, '_').slice(0, 150) || 'archivo';
 
+// Storage keys only accept a limited ASCII set: "Presupuesto año.pdf" → "Presupuesto_ano.pdf".
+// The original name stays in mail_attachments.filename and is used on download.
+export const storageName = (n) => safeName(n).normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^\w.\-()]/g, '_').slice(0, 150) || 'archivo';
+
 export const json = (data, status = 200) => Response.json(data, { status });
